@@ -39,7 +39,7 @@ loki_password: "glc_…"
 
 ### Private CA
 
-If your Grafana Loki uses HTTPS with a certificate from your own CA (step-ca, for example), Home Assistant OS does not know that CA and the push fails with `x509: certificate signed by unknown authority`. Put the CA's certificate into `loki_ca_pem`. Use **Edit in YAML** (the ⋮ menu of the Configuration tab), with a `|` so that the lines stay lines:
+If your Grafana Loki uses HTTPS with a certificate from your own CA (step-ca, for example), Home Assistant OS does not know that CA and every push fails. Nothing in the log says so by default: Grafana Alloy logs a push it is going to retry only with `log_level: debug`, as `x509: certificate signed by unknown authority`. Put the CA's certificate into `loki_ca_pem`. Use **Edit in YAML** (the ⋮ menu of the Configuration tab), with a `|` so that the lines stay lines:
 
 ```yaml
 loki_url: "https://loki.example.com/loki/api/v1/push"
@@ -116,7 +116,8 @@ Keep secrets out of it where you can. A password written here is in the generate
 ## Troubleshooting
 
 - **No logs in Grafana Loki**: Check that `loki_url` is reachable from HAOS. Try `ping <loki-host>` from the SSH add-on. A `401` or `403` in the add-on log means the credentials are missing or wrong.
-- **`x509: certificate signed by unknown authority`**: the certificate of your Grafana Loki comes from a CA the add-on does not trust. Set `loki_ca_pem`, or check that it holds the right CA (see [Private CA](#private-ca)).
+- **No logs in Grafana Loki, and no error in the add-on log**: a push that is retried (no connection, a TLS error, a 5xx answer) is logged only with `log_level: debug`. Set it, look for `error sending batch, will retry`, and set it back.
+- **`x509: certificate signed by unknown authority`** (with `log_level: debug`): the certificate of your Grafana Loki comes from a CA the add-on does not trust. Set `loki_ca_pem`, or check that it holds the right CA (see [Private CA](#private-ca)).
 - **Add-on crashes on start**: Check the add-on log for Grafana Alloy config errors. Set `log_level: debug` for verbose output.
 - **"timestamp too old" in Grafana Loki**: Normal on first start. Grafana Alloy reads back up to 7 hours of journal (its `max_age`); Grafana Loki rejects entries older than its `reject_old_samples_max_age`. Resolves in 1-2 minutes.
 - **AppArmor**: the Grafana Alloy process runs under a custom profile. Denials show on the HA OS host as `journalctl _TRANSPORT="audit"` lines with `apparmor="DENIED"` (or `"ALLOWED"` while the profile is in complain mode). Report them with the line quoted; they are the input for tightening the profile.
