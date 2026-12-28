@@ -649,9 +649,10 @@ if [ -z "$LOCAL" ]; then
   [ "$tls_status" = "401" ] || { cat /tmp/proxy-tls.log; fail "the HTTPS proxy is not answering (expected 401 without credentials, got $tls_status)"; }
 
   # ca_opts <loki_url> [pem]: the options, identical but for loki_ca_pem.
+  # log_level debug, because Alloy logs a push it is going to retry only there.
   ca_opts() {
     python3 -c 'import json,sys
-o={"loki_url":sys.argv[1],"job":"e2e-ca","loki_bearer_token":sys.argv[2],"loki_tenant_id":sys.argv[3]}
+o={"loki_url":sys.argv[1],"job":"e2e-ca","log_level":"debug","loki_bearer_token":sys.argv[2],"loki_tenant_id":sys.argv[3]}
 if len(sys.argv)>4: o["loki_ca_pem"]=sys.argv[4]
 print(json.dumps(o))' "$1" "$LOKI_TOKEN" "$LOKI_TENANT" "${@:2}"
   }
