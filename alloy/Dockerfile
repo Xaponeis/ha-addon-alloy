@@ -18,6 +18,8 @@ FROM ghcr.io/home-assistant/base-debian:trixie-2026.11.1@sha256:a7e1db1748f4b3c2
 # version in the same PR: the add-on version IS the Alloy version.
 ARG ALLOY_VERSION="1.23.0"
 
+# openssl checks loki_ca_pem in the config generator. ca-certificates pulls it in
+# as well; named here because the generator depends on it.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         bash \
@@ -25,6 +27,7 @@ RUN apt-get update \
         curl \
         jq \
         libsystemd0 \
+        openssl \
         unzip \
     && rm -rf /var/lib/apt/lists/*
 
@@ -72,5 +75,5 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
 LABEL \
     org.opencontainers.image.title="Grafana Alloy for Home Assistant" \
     org.opencontainers.image.description="Ship the Home Assistant OS journal to Loki with Grafana Alloy" \
-    org.opencontainers.image.source="https://github.com/sporqist/ha-addon-alloy" \
+    org.opencontainers.image.source="https://github.com/xaponeis/ha-addon-alloy" \
     org.opencontainers.image.licenses="MIT"

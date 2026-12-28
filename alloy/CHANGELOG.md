@@ -16,6 +16,17 @@ goes directly under the marker below, which Renovate needs to find its
 heading.
 
 <!-- renovate:alloy-release -->
+## 1.23.0.6
+
+The first release of the `xaponeis/ha-addon-alloy` fork, based on 1.23.0.5 of
+`sporqist/ha-addon-alloy`. Grafana Alloy 1.23.0 is unchanged.
+
+- New option `loki_ca_pem`: the PEM certificate of a private CA, for a Loki
+  whose HTTPS certificate no public CA signed. When set, only that CA is
+  trusted for the push. Empty (the default) changes nothing.
+- The add-on is called `Alloy (private CA)`, to tell it from the original.
+- The host metrics variant is not part of this fork.
+
 ## 1.23.0.5
 
 The first release here with the work from dierochade's fork merged in.

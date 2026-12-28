@@ -1,4 +1,4 @@
-# Alloy
+# Alloy (private CA)
 
 Ship Home Assistant OS logs to a remote [Grafana Loki](https://grafana.com/oss/loki/) instance using [Grafana Alloy](https://grafana.com/docs/alloy/latest/).
 
@@ -14,6 +14,7 @@ The defaults ship the journal **as journald recorded it**: job `systemd-journal`
 | `loki_username` / `loki_password` | *(empty)* | Basic auth for the push, as Grafana Cloud and most reverse proxies require. The password is kept in a 0600 file, never in the generated config. Over an `http://` URL the add-on warns: the credentials are then readable on the network |
 | `loki_bearer_token` | *(empty)* | Sent as `Authorization: Bearer …` instead, for a token-checking proxy. Set this **or** a username, not both - the add-on refuses both |
 | `loki_tenant_id` | *(empty)* | Sent as `X-Scope-OrgID`, for a multi-tenant Grafana Loki. Not needed for Grafana Cloud or a single-tenant Loki |
+| `loki_ca_pem` | *(empty)* | The certificate (PEM) of a private CA that signed your Grafana Loki's HTTPS certificate. When set, **only** this CA is trusted for the push, not the public ones. See [Private CA](#private-ca) |
 | `loki_max_retries` | `0` | How often a failed push is retried before its batch is dropped. `0` = until it succeeds; `10` gives up after about 8.5 to 13.5 minutes. While a push retries, Grafana Alloy stops reading and the journal holds the lines, so a Grafana Loki outage delays them - as long as the journal still has them when it ends. See **Health and restarts** |
 | `log_level` | `info` | Grafana Alloy's own verbosity (`debug`, `info`, `warn`, `error`) |
 | `job` | `systemd-journal` | The `job` label on every stream. Set it if this instance should be told apart from other journals in the same Grafana Loki |
@@ -35,6 +36,24 @@ loki_password: "glc_…"
 ```
 
 `hostname` is the HA OS hostname, which is `homeassistant` on every default install. If you ship more than one instance to the same Grafana Loki, set a distinct `job` per instance (or distinct hostnames).
+
+### Private CA
+
+If your Grafana Loki uses HTTPS with a certificate from your own CA (step-ca, for example), Home Assistant OS does not know that CA and every push fails. Nothing in the log says so by default: Grafana Alloy logs a push it is going to retry only with `log_level: debug`, as `x509: certificate signed by unknown authority`. Put the CA's certificate into `loki_ca_pem`. Use **Edit in YAML** (the ⋮ menu of the Configuration tab), with a `|` so that the lines stay lines:
+
+```yaml
+loki_url: "https://loki.example.com/loki/api/v1/push"
+loki_ca_pem: |
+  -----BEGIN CERTIFICATE-----
+  (your CA certificate)
+  -----END CERTIFICATE-----
+```
+
+- Paste the **root CA certificate**. It is public; the CA's private key never belongs here, and the add-on refuses one.
+- It replaces the public CAs for this connection, it does not add to them. Several certificates can follow each other, for example the old and the new root while you rotate the CA.
+- Lost line breaks are restored. Anything other than certificates is refused at start, with the reason in the log.
+- The host name in `loki_url` must still be in the server certificate (as a subject alternative name).
+- It applies to the Grafana Loki push only, not to `metrics_url` or `metrics_remote_write_url`, and it is ignored with `raw_config`.
 
 ### Metrics (optional)
 
@@ -97,13 +116,17 @@ Keep secrets out of it where you can. A password written here is in the generate
 ## Troubleshooting
 
 - **No logs in Grafana Loki**: Check that `loki_url` is reachable from HAOS. Try `ping <loki-host>` from the SSH add-on. A `401` or `403` in the add-on log means the credentials are missing or wrong.
+- **No logs in Grafana Loki, and no error in the add-on log**: a push that is retried (no connection, a TLS error, a 5xx answer) is logged only with `log_level: debug`. Set it, look for `error sending batch, will retry`, and set it back.
+- **`x509: certificate signed by unknown authority`** (with `log_level: debug`): the certificate of your Grafana Loki comes from a CA the add-on does not trust. Set `loki_ca_pem`, or check that it holds the right CA (see [Private CA](#private-ca)).
 - **Add-on crashes on start**: Check the add-on log for Grafana Alloy config errors. Set `log_level: debug` for verbose output.
 - **"timestamp too old" in Grafana Loki**: Normal on first start. Grafana Alloy reads back up to 7 hours of journal (its `max_age`); Grafana Loki rejects entries older than its `reject_old_samples_max_age`. Resolves in 1-2 minutes.
 - **AppArmor**: the Grafana Alloy process runs under a custom profile. Denials show on the HA OS host as `journalctl _TRANSPORT="audit"` lines with `apparmor="DENIED"` (or `"ALLOWED"` while the profile is in complain mode). Report them with the line quoted; they are the input for tightening the profile.
 
-## Unattended updates - what this posture is, and what it is not for
+## Updates
 
-This add-on updates itself: Renovate proposes each Grafana Alloy release (after it is at least 3 days old) and each base image update, CI builds the image and runs it **under its AppArmor profile in enforce mode against a real journal and a real Grafana Loki**, a green gate automerges, the image is published, and Home Assistant's per-add-on auto-update installs it. A base image update has no version of its own, so a bot gives it the next add-on revision (`1.21.0` → `1.21.0.1`) before the gate passes. The 3-day hold is also configured for the base image, but GHCR serves no release timestamps, so Renovate lets a base image update through without waiting (`minimumReleaseAgeBehaviour: timestamp-optional`) until it can read them. The actions that build and publish are pinned by commit SHA; Renovate proposes their bumps 7 days after release, and they stay manual - a compromised build action is the one thing the gate cannot catch.
+This fork is updated by hand. The original repository follows Grafana Alloy and base image releases with Renovate; this one merges those changes from it, so a new Grafana Alloy arrives here later than there. The `renovate.json` and the revision workflow come from the original and do nothing here, because Renovate is not installed on this fork.
+
+Every pull request builds the image and runs it **under its AppArmor profile in enforce mode against a real journal and a real Grafana Loki**. Merging it publishes the image, and Home Assistant's per-add-on auto-update installs it, when that is on.
 
 **One version, one image.** A version is published once and its tag never moves. The same version string therefore means the same image on every host, and a change that is not in a new version is in no image at all: the gate fails a pull request that changes the image, the profile or the options without one.
 
@@ -111,13 +134,13 @@ That is acceptable **because the blast radius is bounded**: a bad update stops l
 
 What CI cannot reproduce is your host. So pair auto-update with an alert on the receiving side that fires when the journal stream goes silent (`absent_over_time({job="systemd-journal"}[30m])`, see **Health and restarts**). Home Assistant does **not** roll back an unhealthy add-on; it sits there until something notices.
 
-**When an Grafana Alloy bump stalls.** Some releases touch new files or need new syscalls. The gate then fails with `apparmor="DENIED"` lines naming the path, Renovate keeps the PR open and red, and nothing ships. That reads as "the profile needs a path", not "something broke": add the access to `apparmor.txt` in a PR of its own (as narrowly as the denial allows), merge it, and Renovate rebases and retries the bump on its own. Grafana Alloy 1.19 was the first case: its bundled Snowflake driver maps a library it extracts to `/tmp`, and its usage reporter reads the DMI UUID (reporting is off here).
+**When a Grafana Alloy update fails the gate.** Some releases touch new files or need new syscalls. The gate then fails with `apparmor="DENIED"` lines naming the path, and nothing ships as long as the PR is not merged. That reads as "the profile needs a path", not "something broke": add the access to `apparmor.txt` in the same PR (as narrowly as the denial allows). Grafana Alloy 1.19 was the first case: its bundled Snowflake driver maps a library it extracts to `/tmp`, and its usage reporter reads the DMI UUID (reporting is off here).
 
-**Rollback** is a release of the old content under a new version: every published tag stays on GHCR unchanged, but a version that already exists is never published again, so it cannot be "re-released". Revert the change and give it the next revision (`1.21.0.1` → `1.21.0.2`), or set `ALLOY_VERSION` back to the last good Grafana Alloy and use the next revision of that (`1.20.1.N`; Renovate will propose the newer release again, so close that PR until it is fixed); Home Assistant installs it as an update. A single host can go back on its own by restoring the add-on from the backup Home Assistant takes before an update, when that option is on.
+**Rollback** is a release of the old content under a new version: every published tag stays on GHCR unchanged, but a version that already exists is never published again, so it cannot be "re-released". Revert the change and give it the next revision (`1.21.0.1` → `1.21.0.2`), or set `ALLOY_VERSION` back to the last good Grafana Alloy and use the next revision of that (`1.20.1.N`); Home Assistant installs it as an update. A single host can go back on its own by restoring the add-on from the backup Home Assistant takes before an update, when that option is on.
 
 ## Support
 
-Report issues at: https://github.com/sporqist/ha-addon-alloy/issues
+Report issues at: https://github.com/xaponeis/ha-addon-alloy/issues
 
 This is a fork of [sporqist/ha-addon-alloy](https://github.com/sporqist/ha-addon-alloy), which builds on [ecohash-co/ha-addon-alloy](https://github.com/ecohash-co/ha-addon-alloy) (MIT) - thanks to both. Vibe coded: this fork's changes were written with an AI coding assistant. See `CHANGELOG.md`.
 

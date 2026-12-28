@@ -144,7 +144,8 @@ def next_version(ref, app):
 
 def published(image, tag, new_app=False):
     """True, False, or None for "could not tell". A denied package counts as
-    unpublished only for an add-on the base branch does not have yet."""
+    unpublished only for an add-on the base branch does not have yet, or has
+    under another image name (a fork's first release under its own account)."""
     r = subprocess.run(["bash", str(SCRIPTS / "tag-published.sh"), image, tag])
     return {0: True, 1: False, 3: False if new_app else None}.get(r.returncode)
 
@@ -187,7 +188,9 @@ def check(base, head):
             plain, prefix = upstream(head, app)
             errors.append(f"{app}: version {v} fits no scheme: expected {plain} or {prefix}.<n>")
             continue
-        state = published(image_of(config), v, new_app=show(base, f"{app}/config.yaml") is None)
+        # No config.yaml at base gives None, which is no image name either.
+        new_app = image_of(show(base, f"{app}/config.yaml")) != image_of(config)
+        state = published(image_of(config), v, new_app=new_app)
         if state is None:
             errors.append(f"{app}: could not ask the registry whether {v} is published - rerun, and check that the package is public")
         elif state:

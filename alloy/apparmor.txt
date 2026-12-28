@@ -43,6 +43,10 @@ profile alloy flags=(attach_disconnected,mediate_deleted) {
   # abstractions/base; the 3.1.7 Home Assistant OS ships does not.
   /etc/ssl/openssl.cnf r,
 
+  # init-alloy checks loki_ca_pem with openssl, which opens the system's CA
+  # bundle as well (found by the gate). Public certificates, this file only.
+  /etc/ssl/certs/ca-certificates.crt r,
+
   # The variant marker the generator reads (alloy-host has one, alloy not)
   /etc/alloy-addon/variant r,
   /bin/** ix,
@@ -105,11 +109,12 @@ profile alloy flags=(attach_disconnected,mediate_deleted) {
     # Generated config, read only
     /etc/alloy/config.alloy r,
 
-    # Storage path (positions, WAL) and the credential files init-alloy
+    # Storage path (positions, WAL) and the credential and CA files init-alloy
     # writes - not /data/**: options.json holds every secret of the add-on,
     # and Alloy itself needs none of it.
     /data/alloy/ rw,
     /data/alloy/** rwk,
+    /data/loki-ca.pem r,
     /data/loki.password r,
     /data/loki.token r,
     /data/metrics.token r,
