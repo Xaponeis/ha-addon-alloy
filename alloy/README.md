@@ -5,7 +5,12 @@
 
 Ship Home Assistant OS systemd journal logs to Grafana Loki using Grafana Alloy.
 
-**What this fork adds:** `loki_ca_pem`, to push to a Loki whose HTTPS certificate comes from a private CA (step-ca, for example).
+**What this fork adds:**
+
+- `loki_ca_pem`: push to a Loki whose HTTPS certificate comes from a private CA (step-ca, for example)
+- `drop_audit_details`: leave out kernel audit records that have no level
+- `stderr_info_containers`: plain stderr lines are info, not errors, for the containers you name
+- `container_label`: another name for the `container_name` label
 
 Replaces the abandoned Promtail add-on, which fails on HAOS 11+ due to the systemd 252+ compact journal format.
 

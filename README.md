@@ -2,11 +2,24 @@
 
 Ship the Home Assistant OS systemd journal to [Grafana Loki](https://grafana.com/oss/loki/) with [Grafana Alloy](https://grafana.com/docs/alloy/latest/), and optionally metrics to Prometheus. A replacement for the deprecated Promtail add-on, which cannot read the journal of HAOS 11 and later.
 
+## Why this fork
+
+The original, [sporqist/ha-addon-alloy](https://github.com/sporqist/ha-addon-alloy), can push to a Loki over HTTPS only when a public CA signed its certificate. Many home networks run their own CA (step-ca, for example). Home Assistant OS does not know that CA, and the original has no option for it, so every push fails. This fork adds that option, and a few more that came up in daily use.
+
+### What is different from the original
+
+| | Original | This fork |
+|---|---|---|
+| Loki with a certificate from a private CA | not possible with the built-in options | `loki_ca_pem`: paste the CA certificate, and it is checked at start |
+| Kernel audit details (`SYSCALL`, `PROCTITLE`), which arrive without a level | always sent | `drop_audit_details` leaves them out and keeps the event itself, such as an AppArmor denial |
+| Programs that write everything to stderr, such as an SSH server | every line without a level is an `error` | `stderr_info_containers` makes those lines `info` for the containers you name; a line that says `error:` stays one |
+| Label with the container's name | always `container_name` | `container_label` renames it, to `container` for example, to match your other sources |
+| Host metrics (CPU, memory, disk, temperatures) | a second app, **Alloy (host metrics)** | not included: use the original for these |
+| Updates of Grafana Alloy | automatic, with Renovate | merged from the original by hand, so they arrive later |
+
+The new options are off by default: without them, this app ships the same lines and labels as the original. Everything else, and most of the work, comes from there (see [Credits](#credits)).
+
 > **Written with AI assistance.** Most of this code was written with Claude Code, here and in dierochade's fork. Read the code before you rely on it. Every release has to pass an automated test gate first (see *Build and updates* below).
-
-## This fork
-
-Fork of [sporqist/ha-addon-alloy](https://github.com/sporqist/ha-addon-alloy) that adds `loki_ca_pem`, to push to a Loki whose HTTPS certificate comes from a private CA. It carries one app, **Alloy (private CA)**; for host metrics (**Alloy (host metrics)**), use the original.
 
 ## Installation
 
