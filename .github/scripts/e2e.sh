@@ -21,6 +21,9 @@
 #   5-6. metrics (and host metrics for alloy-host) reach a real Prometheus;
 #      host_metrics: false renders no exporter
 #   7. basic auth, a bearer token and a tenant reach a Loki that checks them
+#  14. loki_ca_pem (runs after 7): an HTTPS Loki with a certificate from a
+#      private CA is refused as x509 without the option and gets the line with
+#      it; a PEM without line breaks works, and what is no certificate is refused
 #   8. a localhost loki_url, contradictory credentials and an invalid
 #      multiline_containers regex are refused with a reason; a job with
 #      quotes and backslashes ships as that exact label; a password in the
@@ -308,7 +311,8 @@ $PY .github/scripts/loki-auth-proxy.py "$PROXY_PORT" "$LOKI_QUERY" "$LOKI_TENANT
   "Basic $(printf '%s:%s' "$LOKI_USER" "$LOKI_PASS" | base64 -w0)" "Bearer $LOKI_TOKEN" 2>/tmp/proxy.log &
 PROXY_PID=$!
 RETRY_PID=""
-cleanup() { docker rm -f "$NAME" e2e-prom >/dev/null 2>&1 || true; kill "$STUB_PID" "$PROXY_PID" ${RETRY_PID:+"$RETRY_PID"} >/dev/null 2>&1 || true; }
+TLS_PID=""
+cleanup() { docker rm -f "$NAME" e2e-prom >/dev/null 2>&1 || true; kill "$STUB_PID" "$PROXY_PID" ${RETRY_PID:+"$RETRY_PID"} ${TLS_PID:+"$TLS_PID"} >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 for _ in $(seq 1 30); do curl -sf "http://localhost:$PROM_PORT/-/ready" >/dev/null && break; sleep 2; done
 curl -sf "http://localhost:$PROM_PORT/-/ready" >/dev/null || fail "Prometheus never became ready"
@@ -611,6 +615,94 @@ if [ -z "$LOCAL" ]; then
   probe e2e-bearer "$(marker ci-probe-bearer)"
   grep -q 'forwarded 1' /tmp/proxy.log || { cat /tmp/proxy.log; fail "the line arrived, but not through the bearer token"; }
   echo "bearer token + tenant: accepted by the proxy, line in Loki"
+else
+  echo "skipped (E2E_LOCAL: the local probe pushes past Alloy)"
+fi
+
+say "14. loki_ca_pem: an HTTPS Loki with a certificate from a private CA"
+if [ -z "$LOCAL" ]; then
+  # A CA and a server certificate made for this run and thrown away with the
+  # runner. The name is the one the container calls the runner by.
+  TLS_DIR=$(mktemp -d)
+  TLS_PORT=9114
+  TLS_PUSH="https://host.docker.internal:$TLS_PORT/loki/api/v1/push"
+  {
+    openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=e2e private CA" \
+      -keyout "$TLS_DIR/ca.key" -out "$TLS_DIR/ca.pem"
+    openssl req -newkey rsa:2048 -nodes -subj "/CN=host.docker.internal" \
+      -keyout "$TLS_DIR/server.key" -out "$TLS_DIR/server.csr"
+    printf 'subjectAltName=DNS:host.docker.internal\nbasicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth\n' > "$TLS_DIR/server.ext"
+    openssl x509 -req -in "$TLS_DIR/server.csr" -CA "$TLS_DIR/ca.pem" -CAkey "$TLS_DIR/ca.key" -CAcreateserial \
+      -days 2 -extfile "$TLS_DIR/server.ext" -out "$TLS_DIR/server.pem"
+  } 2>"$TLS_DIR/openssl.log" || { cat "$TLS_DIR/openssl.log"; fail "cannot make the test certificates"; }
+
+  $PY .github/scripts/loki-auth-proxy.py --tls "$TLS_DIR/server.pem" "$TLS_DIR/server.key" \
+    "$TLS_PORT" "$LOKI_QUERY" "$LOKI_TENANT" "Bearer $LOKI_TOKEN" 2>/tmp/proxy-tls.log &
+  TLS_PID=$!
+  tls_status=""
+  for _ in $(seq 1 15); do
+    tls_status=$(curl -s -m 5 -o /dev/null -w '%{http_code}' -X POST --cacert "$TLS_DIR/ca.pem" \
+      --resolve "host.docker.internal:$TLS_PORT:127.0.0.1" "$TLS_PUSH" || true)
+    [ "$tls_status" = "401" ] && break
+    sleep 1
+  done
+  [ "$tls_status" = "401" ] || { cat /tmp/proxy-tls.log; fail "the HTTPS proxy is not answering (expected 401 without credentials, got $tls_status)"; }
+
+  # ca_opts <loki_url> [pem]: the options, identical but for loki_ca_pem.
+  ca_opts() {
+    python3 -c 'import json,sys
+o={"loki_url":sys.argv[1],"job":"e2e-ca","loki_bearer_token":sys.argv[2],"loki_tenant_id":sys.argv[3]}
+if len(sys.argv)>4: o["loki_ca_pem"]=sys.argv[4]
+print(json.dumps(o))' "$1" "$LOKI_TOKEN" "$LOKI_TENANT" "${@:2}"
+  }
+  CA_PEM=$(cat "$TLS_DIR/ca.pem")
+
+  # Without the option: TLS fails, and not one push gets through.
+  start_addon "$(ca_opts "$TLS_PUSH")"
+  write_probe "$(marker ci-probe-noca)"
+  hit=""
+  for _ in $(seq 1 30); do
+    case "$(docker logs "$NAME" 2>&1)" in *"certificate signed by unknown authority"*) hit=1; break ;; esac
+    sleep 2
+  done
+  [ -n "$hit" ] || fail "no 'certificate signed by unknown authority' without loki_ca_pem"
+  case "$(docker logs "$NAME" 2>&1)" in *"Custom CA for Loki: no"*) : ;; *) fail "the log does not say that there is no custom CA" ;; esac
+  grep -q 'forwarded' /tmp/proxy-tls.log && { cat /tmp/proxy-tls.log; fail "a push got through without loki_ca_pem"; }
+  docker exec "$NAME" grep -q 'tls_config' /etc/alloy/config.alloy && fail "tls_config rendered without loki_ca_pem"
+  echo "without loki_ca_pem: x509 unknown authority, nothing pushed"
+
+  # With it, and nothing else changed: the line arrives.
+  start_addon "$(ca_opts "$TLS_PUSH" "$CA_PEM")"
+  probe e2e-ca "$(marker ci-probe-ca)"
+  grep -q 'forwarded 0 -> 2' /tmp/proxy-tls.log || { cat /tmp/proxy-tls.log; fail "the line arrived, but not through the HTTPS proxy"; }
+  [ "$(docker exec "$NAME" stat -c '%a' /data/loki-ca.pem)" = "600" ] || fail "the CA file is not 0600"
+  logs=$(docker logs "$NAME" 2>&1)
+  case "$logs" in *"Custom CA for Loki: yes (1 "*) : ;; *) fail "the log does not mention the custom CA" ;; esac
+  case "$logs" in *"$(sed -n 2p "$TLS_DIR/ca.pem")"*) fail "the CA certificate is in the add-on log" ;; esac
+  echo "with loki_ca_pem: line in Loki through HTTPS"
+
+  # raw_config ignores the option and leaves no file; the file must be there
+  # before, or the check proves nothing.
+  [ -e "$DATA/loki-ca.pem" ] || fail "no CA file to clean up"
+  KEEP_DATA=1 start_addon "$raw_opts"
+  [ -e "$DATA/loki-ca.pem" ] && fail "raw_config left the CA file behind"
+
+  # Line breaks lost, as in a single-line form field: the file is the original
+  # again. Over http:// the CA is unused, and the add-on says so.
+  start_addon "$(ca_opts "$LOKI_PUSH" "$(tr '\n' ' ' < "$TLS_DIR/ca.pem")")"
+  docker exec "$NAME" cat /data/loki-ca.pem | cmp - "$TLS_DIR/ca.pem" || fail "a PEM without line breaks was not restored"
+  case "$(docker logs "$NAME" 2>&1)" in *"loki_ca_pem is set but loki_url is http://"*) : ;; *) fail "no warning for loki_ca_pem over http://" ;; esac
+  KEEP_DATA=1 start_addon "$(ca_opts "$LOKI_PUSH" "")"
+  [ -e "$DATA/loki-ca.pem" ] && fail "an empty loki_ca_pem left the CA file behind"
+  echo "line breaks restored, http:// warned about, unused file removed"
+
+  expect_refusal "$(ca_opts "$TLS_PUSH" "not a certificate")" "loki_ca_pem is not a PEM certificate"
+  expect_refusal "$(ca_opts "$TLS_PUSH" "$(sed 3d "$TLS_DIR/ca.pem")")" "loki_ca_pem holds a certificate that cannot be read"
+  expect_refusal "$(ca_opts "$TLS_PUSH" "$(cat "$TLS_DIR/ca.pem" "$TLS_DIR/ca.key")")" "loki_ca_pem contains a private key"
+  case "$(docker logs "$NAME" 2>&1)" in *"$(sed -n 2p "$TLS_DIR/ca.key")"*) fail "a refused private key is in the add-on log" ;; esac
+  kill "$TLS_PID"; wait "$TLS_PID" 2>/dev/null || true
+  TLS_PID=""
+  rm -rf "$TLS_DIR"
 else
   echo "skipped (E2E_LOCAL: the local probe pushes past Alloy)"
 fi
