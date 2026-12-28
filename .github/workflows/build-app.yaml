@@ -200,7 +200,7 @@ jobs:
         env:
           APP: ${{ inputs.app }}
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq apparmor-utils python3-systemd >/dev/null
+          sudo apt-get update -qq && sudo apt-get install -y -qq apparmor-utils python3-systemd systemd-journal-remote >/dev/null
           bash .github/scripts/e2e.sh addon-under-test \
             http://host.docker.internal:3100/loki/api/v1/push \
             http://localhost:3100

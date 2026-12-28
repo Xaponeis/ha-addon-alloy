@@ -16,6 +16,19 @@ goes directly under the marker below, which Renovate needs to find its
 heading.
 
 <!-- renovate:alloy-release -->
+## 1.23.0.7
+
+Three new options, all off by default. Grafana Alloy 1.23.0 is unchanged.
+
+- `drop_audit_details`: leaves out the kernel's `SYSCALL` and `PROCTITLE` audit
+  records, which have no level. The audited event itself is still sent.
+- `stderr_info_containers`: a regex of container names whose stderr lines get
+  `level="info"` when they name no level, instead of `error`. For an SSH server,
+  for example. Needs `level_from_message`.
+- `container_label`: another name for `container_name`, such as `container`, as
+  a label or in the structured metadata. Changing it starts new streams: queries that use
+  the old name find only the older lines.
+
 ## 1.23.0.6
 
 The first release of the `xaponeis/ha-addon-alloy` fork, based on 1.23.0.5 of

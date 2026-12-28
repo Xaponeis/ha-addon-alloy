@@ -40,6 +40,8 @@
 #      while Loki is down arrives after it returns and nothing is dropped;
 #      with loki_max_retries 1 a batch is sent exactly twice, then dropped;
 #      a 429 is retried
+#  15. (runs after 11) drop_audit_details, stderr_info_containers and
+#      container_label, each against the same journal with the options off
 #  13. a single Alloy crash is restarted in place; three within 60 s stop the
 #      container with 128 + the signal as its exit code
 #   5. (also) self_metrics: Alloy's own series reach Prometheus as job=alloy
@@ -116,6 +118,10 @@ run_addon() {
   if [ -n "$LOCAL" ]; then
     mkdir -p "$DATA/journal"
     journal_mounts+=(-v "$DATA/journal:/var/log/journal:ro")
+  elif [ -n "${JOURNAL_DIR:-}" ]; then
+    # A journal made by the test, in place of the runner's.
+    journal_mounts+=(-v "$JOURNAL_DIR:/var/log/journal:ro")
+    security+=(--security-opt "apparmor=$CI_PROFILE")
   else
     [ -d /var/log/journal ] && journal_mounts+=(-v /var/log/journal:/var/log/journal:ro)
     [ -d /run/log/journal ] && journal_mounts+=(-v /run/log/journal:/run/log/journal:ro)
@@ -738,6 +744,11 @@ expect_refusal "{\"loki_url\":\"$LOKI_PUSH\",\"raw_config\":true,\"additional_co
 # Regexes `alloy validate` would pass and Alloy would then fail to build.
 expect_refusal "{\"loki_url\":\"$LOKI_PUSH\",\"multiline_containers\":\"x|y)\"}" "not a valid regex"
 expect_refusal "{\"loki_url\":\"$LOKI_PUSH\",\"multiline_containers\":\"a++\"}" "stacked quantifier"
+expect_refusal "{\"loki_url\":\"$LOKI_PUSH\",\"stderr_info_containers\":\"x|y)\"}" "stderr_info_containers is not a valid regex"
+# container_label: no label name, one Alloy would drop, one already in use.
+expect_refusal "{\"loki_url\":\"$LOKI_PUSH\",\"container_label\":\"docker-container\"}" "container_label must be a label name"
+expect_refusal "{\"loki_url\":\"$LOKI_PUSH\",\"container_label\":\"__container\"}" "container_label must be a label name"
+expect_refusal "{\"loki_url\":\"$LOKI_PUSH\",\"container_label\":\"level\"}" "container_label must not be 'level'"
 # jq compiles this, Go's RE2 (Alloy) does not know the x flag.
 expect_refusal "{\"loki_url\":\"$LOKI_PUSH\",\"multiline_containers\":\"(?x)a\"}" "must not contain '(?'"
 # raw_config ignores multiline_containers, so a bad value left over from the
@@ -870,6 +881,80 @@ assert got==[(1,"error","host"),(1,"error","host"),(2,"error","ctr")], got
   echo "pattern .*: container lines joined, host lines apart, level not taken from the traceback"
 else
   echo "skipped (E2E_LOCAL: needs the host journal)"
+fi
+
+say "15. drop_audit_details, stderr_info_containers, container_label"
+if [ -z "$LOCAL" ]; then
+  # Only the kernel and journald can write audit records into a live journal
+  # (fields with a leading underscore are trusted), so this journal is made
+  # from journald's export format, with those fields as journald sets them.
+  JOURNAL_DIR=$(mktemp -d)
+  mt="$(marker opts)"
+  python3 - "$mt" > "$JOURNAL_DIR/e2e.export" <<'PY'
+import sys, time
+mt = sys.argv[1]
+now = int(time.time() * 1e6)
+audit = lambda number, name: {"_TRANSPORT": "audit", "_AUDIT_TYPE": number, "_AUDIT_TYPE_NAME": name}
+stderr = lambda name: {"_TRANSPORT": "journal", "PRIORITY": 3, "CONTAINER_NAME": name}
+entries = [
+    (audit(1300, "SYSCALL"), f"SYSCALL arch=c000003e {mt}-syscall"),
+    (audit(1327, "PROCTITLE"), f"PROCTITLE proctitle=00 {mt}-proctitle"),
+    (audit(1400, "AVC"), f"AVC e2e {mt}-avc"),
+    (stderr("e2e-ssh"), f"Disconnected from user e2e {mt}-plain"),
+    (stderr("e2e-ssh"), f"error: e2e {mt}-named"),
+    (stderr("e2e-other"), f"no level here {mt}-other"),
+    ({"_TRANSPORT": "journal", "PRIORITY": 3}, f"no container {mt}-host"),
+    ({"_TRANSPORT": "journal", "PRIORITY": 6}, f"the end {mt}-last"),
+]
+for i, (fields, message) in enumerate(entries):
+    print(f"__REALTIME_TIMESTAMP={now + i * 1000}")
+    print(f"__MONOTONIC_TIMESTAMP={1000000 + i * 1000}")
+    print("_BOOT_ID=" + "e2" * 16)
+    for k, v in {"_HOSTNAME": "e2e", **fields, "MESSAGE": message}.items():
+        print(f"{k}={v}")
+    print()
+PY
+  /usr/lib/systemd/systemd-journal-remote -o "$JOURNAL_DIR/e2e.journal" "$JOURNAL_DIR/e2e.export" || fail "cannot make the test journal"
+  chmod -R a+rX "$JOURNAL_DIR"
+
+  # opts_run <job> <options> <expected>: ship that journal with these options
+  # and compare what Loki holds. Per line: <line>:<level>:<container>, the last
+  # as label.<name>=<value> or meta.<name>=<value>, "-" for none.
+  opts_run() {
+    start_addon "$(python3 -c 'import json,sys; print(json.dumps({"loki_url":sys.argv[1],"job":sys.argv[2],"level_from_message":True,**json.loads(sys.argv[3])}))' "$LOKI_PUSH" "$1" "$2")"
+    wait_line "$1" "$mt-last"
+    curl -sfG -H 'X-Loki-Response-Encoding-Flags: categorize-labels' "$LOKI_QUERY/loki/api/v1/query_range" \
+      --data-urlencode "query={job=\"$1\"} |= \"$mt\"" \
+      --data-urlencode "start=$(( $(date +%s) - 900 ))000000000" \
+      --data-urlencode "end=$(( $(date +%s) + 60 ))000000000" --data-urlencode "limit=50" > /tmp/ci-opts.json || fail "cannot query Loki for job=$1"
+    python3 -c '
+import json, sys
+mt, want = sys.argv[1], sorted(sys.argv[2].split())
+got = []
+for s in json.load(open("/tmp/ci-opts.json"))["data"]["result"]:
+    for v in s["values"]:
+        meta = (v[2] if len(v) > 2 else {}).get("structuredMetadata", {})
+        names = [f"{kind}.{k}={d[k]}" for kind, d in (("label", s["stream"]), ("meta", meta)) for k in ("container_name", "container", "docker_container") if k in d]
+        got.append(":".join([v[1].rsplit(mt + "-", 1)[1], s["stream"].get("level", "-"), "+".join(names) or "-"]))
+if sorted(got) != want:
+    sys.exit("got      %s\nexpected %s" % (sorted(got), want))
+' "$mt" "$3" || fail "job=$1: Loki does not hold what these options should give"
+  }
+  # hostname is chosen because Alloy skips an entry that has no label at all.
+  # The options off: everything arrives, which is what makes the runs below
+  # prove something.
+  opts_run e2e-opts-off '{"stream_labels":["hostname","level","container_name"]}' \
+    "syscall:-:- proctitle:-:- avc:-:- plain:error:label.container_name=e2e-ssh named:error:label.container_name=e2e-ssh other:error:label.container_name=e2e-other host:error:- last:info:-"
+  opts_run e2e-opts-label '{"stream_labels":["hostname","level","container_name"],"drop_audit_details":true,"stderr_info_containers":"e2e-ssh","container_label":"container"}' \
+    "avc:-:- plain:info:label.container=e2e-ssh named:error:label.container=e2e-ssh other:error:label.container=e2e-other host:error:- last:info:-"
+  # The JSON path, with the container as structured metadata. A pattern that
+  # matches anything must still leave host lines alone.
+  opts_run e2e-opts-meta '{"stream_labels":["hostname","level"],"structured_metadata":true,"drop_audit_details":true,"stderr_info_containers":".*","container_label":"docker_container"}' \
+    "avc:-:- plain:info:meta.docker_container=e2e-ssh named:error:meta.docker_container=e2e-ssh other:info:meta.docker_container=e2e-other host:error:- last:info:-"
+  JOURNAL_DIR=""
+  echo "audit details dropped and the event kept, plain stderr is info, the container renamed; all unchanged with the options off"
+else
+  echo "skipped (E2E_LOCAL: needs AppArmor and systemd-journal-remote)"
 fi
 
 say "12. A Loki outage delays lines; loki_max_retries is honoured"

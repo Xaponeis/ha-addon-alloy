@@ -11,7 +11,7 @@ name: Alloy (private CA)
 # every change to the image, the profile or the options needs a new revision
 # (the gate says which), and on a Renovate base image bump the revision bot
 # (.github/workflows/revision.yaml) writes it.
-version: "1.23.0.6"
+version: "1.23.0.7"
 slug: alloy
 description: >-
   Ship the Home Assistant OS systemd journal to Loki with Grafana Alloy,
@@ -52,6 +52,8 @@ options:
     - level
   structured_metadata: false
   level_from_message: false
+  drop_audit_details: false
+  container_label: container_name
   strip_ansi: false
   loki_max_retries: 0
   # Every optional key is listed here with an empty value ON PURPOSE: the
@@ -68,6 +70,7 @@ options:
   loki_ca_pem: ""
   host_label: ""
   multiline_containers: ""
+  stderr_info_containers: ""
   metrics_enabled: false
   self_metrics: false
   metrics_url: ""
@@ -89,6 +92,11 @@ schema:
     - "list(hostname|unit|level|syslog_identifier|container_name|transport|priority)"
   structured_metadata: bool
   level_from_message: bool
+  # Leave out the kernel audit records of type SYSCALL and PROCTITLE.
+  drop_audit_details: bool
+  # What the container's name is called, as a label or structured metadata. The
+  # generator checks it. Empty = container_name.
+  container_label: "str?"
   strip_ansi: bool
   # A static `host` stream label in place of `hostname`, for a Loki whose other
   # sources name the machine that way. Empty = hostname as chosen above.
@@ -96,6 +104,9 @@ schema:
   # A regex of container names (e.g. homeassistant|hassio_supervisor) whose
   # Python tracebacks are joined into one entry. Empty = off.
   multiline_containers: "str?"
+  # A regex of container names (e.g. app_core_ssh) whose stderr lines without a
+  # level are info, not error. Needs level_from_message. Empty = off.
+  stderr_info_containers: "str?"
   # Loki authentication: basic auth OR a bearer token (the generator refuses
   # both), and the X-Scope-OrgID tenant for a multi-tenant Loki.
   loki_username: "str?"
