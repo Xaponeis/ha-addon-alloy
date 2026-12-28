@@ -1,4 +1,4 @@
-# Alloy
+# Alloy (private CA)
 
 Ship Home Assistant OS logs to a remote [Grafana Loki](https://grafana.com/oss/loki/) instance using [Grafana Alloy](https://grafana.com/docs/alloy/latest/).
 

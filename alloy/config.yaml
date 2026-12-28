@@ -1,5 +1,5 @@
 # https://developers.home-assistant.io/docs/apps/configuration#app-configuration
-name: Alloy
+name: Alloy (private CA)
 # <alloy version>.<add-on revision>. The first three components are the bundled
 # Alloy version and the published image tag must carry them; the fourth is
 # bumped for add-on-only changes, because Home Assistant offers an update only
@@ -14,8 +14,8 @@ name: Alloy
 version: "1.23.0.6"
 slug: alloy
 description: >-
-  Ship the Home Assistant OS systemd journal to Loki with Grafana Alloy.
-  Replacement for the abandoned Promtail add-on.
+  Ship the Home Assistant OS systemd journal to Loki with Grafana Alloy,
+  including a Loki behind HTTPS with a certificate from a private CA.
 url: https://github.com/xaponeis/ha-addon-alloy
 arch:
   - aarch64

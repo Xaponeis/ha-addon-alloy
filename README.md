@@ -1,4 +1,4 @@
-# Alloy - Home Assistant apps for Grafana Loki
+# Alloy (private CA) - Home Assistant app for Grafana Loki
 
 Ship the Home Assistant OS systemd journal to [Grafana Loki](https://grafana.com/oss/loki/) with [Grafana Alloy](https://grafana.com/docs/alloy/latest/), and optionally metrics to Prometheus. A replacement for the deprecated Promtail add-on, which cannot read the journal of HAOS 11 and later.
 
@@ -6,14 +6,14 @@ Ship the Home Assistant OS systemd journal to [Grafana Loki](https://grafana.com
 
 ## This fork
 
-Fork of [sporqist/ha-addon-alloy](https://github.com/sporqist/ha-addon-alloy) that adds `loki_ca_pem`, to push to a Loki whose HTTPS certificate comes from a private CA. It carries the **Alloy** app only; for host metrics (**Alloy (host metrics)**), use the original.
+Fork of [sporqist/ha-addon-alloy](https://github.com/sporqist/ha-addon-alloy) that adds `loki_ca_pem`, to push to a Loki whose HTTPS certificate comes from a private CA. It carries one app, **Alloy (private CA)**; for host metrics (**Alloy (host metrics)**), use the original.
 
 ## Installation
 
 1. Open **Settings** > **Apps** > **Install app**
 2. Select **Menu** > **Repositories** > **Add**
 3. Enter `https://github.com/xaponeis/ha-addon-alloy` and select **Add**
-4. Install **Alloy**
+4. Install **Alloy (private CA)**
 5. Set `loki_url`, start the app, and turn on **Watchdog** on its Info tab
 
 Switching from another Alloy app: install this one, copy the options over (⋮ > **Edit in YAML**), stop the old one, start this one.
