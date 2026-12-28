@@ -6,7 +6,7 @@ Ship the Home Assistant OS systemd journal to [Grafana Loki](https://grafana.com
 
 ## This fork
 
-Fork of [sporqist/ha-addon-alloy](https://github.com/sporqist/ha-addon-alloy). It carries the **Alloy** app only; for host metrics (**Alloy (host metrics)**), use the original.
+Fork of [sporqist/ha-addon-alloy](https://github.com/sporqist/ha-addon-alloy) that adds `loki_ca_pem`, to push to a Loki whose HTTPS certificate comes from a private CA. It carries the **Alloy** app only; for host metrics (**Alloy (host metrics)**), use the original.
 
 ## Installation
 
@@ -33,6 +33,7 @@ All options: [alloy/DOCS.md](alloy/DOCS.md), or the app's **Documentation** tab.
 **Logs**
 - The whole HAOS journal: Core, Supervisor, every app, the host
 - Basic auth, bearer token or tenant ID
+- HTTPS with a certificate from a private CA (`loki_ca_pem`)
 - Labels: `job`, `hostname`, `unit`, `level`; optional `syslog_identifier`, `container_name`, `transport`, `priority`
 - `host_label`: a fixed `host` label instead of `hostname`
 - Structured metadata

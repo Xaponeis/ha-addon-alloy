@@ -27,6 +27,13 @@ configuration:
     description: >-
       Sent as the X-Scope-OrgID header, for a multi-tenant Loki. Leave empty
       for a single-tenant Loki and for Grafana Cloud.
+  loki_ca_pem:
+    name: Grafana Loki CA certificate (PEM)
+    description: >-
+      The certificate of the private CA that signed your Loki's HTTPS
+      certificate, from BEGIN CERTIFICATE to END CERTIFICATE. When set, only
+      this CA is trusted for the push. Never paste a private key. Leave empty
+      for a publicly trusted certificate or an http:// URL.
   loki_max_retries:
     name: Grafana Loki push retries
     description: >-

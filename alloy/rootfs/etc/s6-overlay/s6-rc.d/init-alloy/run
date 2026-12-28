@@ -160,7 +160,7 @@ if [ "${RAW_CONFIG}" = "true" ]; then
     echo " Log level: ${LOG_LEVEL}"
     echo " HTTP server: ${HTTP_LISTEN}"
     echo "-----------------------------------------------------------"
-    rm -f /data/metrics.token /data/remote_write.password /data/loki.password /data/loki.token
+    rm -f /data/metrics.token /data/remote_write.password /data/loki.password /data/loki.token /data/loki-ca.pem
     cat > "${CONFIG_FILE}" <<EOF
 // Grafana Alloy config - raw_config mode: the add-on generated only the
 // logging block below; everything else is additional_config, verbatim.
@@ -270,6 +270,52 @@ if [ -n "${LOKI_TENANT_ID}" ]; then
     tenant_id = \"$(alloy_str loki_tenant_id "${LOKI_TENANT_ID}")\""
 fi
 
+# loki_ca_pem: the CA(s) to trust for an https:// loki_url. Alloy's ca_file
+# REPLACES the system's CAs for this endpoint, it does not add to them.
+# A single-line form field can turn the PEM's newlines into spaces or drop
+# them, and Alloy's parser needs them. So all whitespace is removed and every
+# certificate is written out again in the standard 64-column form. What is
+# not a certificate is refused, never shown: it may be a key pasted by mistake.
+LOKI_CA_FILE="/data/loki-ca.pem"
+loki_ca_refuse() {
+    echo "!! loki_ca_pem $1. The value is not shown here, it may hold a secret."
+    exit 1
+}
+loki_ca_rest=$(opt '.loki_ca_pem // ""' | tr -d '[:space:]')
+loki_ca_pem=""
+loki_ca_count=0
+loki_tls=""
+case "${loki_ca_rest}" in *PRIVATEKEY-----*) loki_ca_refuse "contains a private key - only the CA's certificate belongs here" ;; esac
+while [ -n "${loki_ca_rest}" ]; do
+    # The markers without their spaces: "BEGIN CERTIFICATE" lost its own above.
+    case "${loki_ca_rest}" in
+        -----BEGINCERTIFICATE-----*-----ENDCERTIFICATE-----*) ;;
+        *) loki_ca_refuse "is not a PEM certificate: it must hold only blocks from -----BEGIN CERTIFICATE----- to -----END CERTIFICATE-----" ;;
+    esac
+    loki_ca_rest="${loki_ca_rest#-----BEGINCERTIFICATE-----}"
+    loki_ca_body="${loki_ca_rest%%-----ENDCERTIFICATE-----*}"
+    loki_ca_rest="${loki_ca_rest#*-----ENDCERTIFICATE-----}"
+    loki_ca_count=$(( loki_ca_count + 1 ))
+    loki_ca_cert="-----BEGIN CERTIFICATE-----
+$(printf '%s' "${loki_ca_body}" | fold -w 64)
+-----END CERTIFICATE-----"
+    # Each one on its own: openssl x509 reads only the first of several.
+    if ! printf '%s\n' "${loki_ca_cert}" | openssl x509 -noout >/dev/null 2>&1; then
+        loki_ca_refuse "holds a certificate that cannot be read (number ${loki_ca_count}) - it may not have been copied completely"
+    fi
+    loki_ca_pem="${loki_ca_pem}${loki_ca_cert}"$'\n'
+done
+if [ -n "${loki_ca_pem}" ]; then
+    (umask 077; printf '%s' "${loki_ca_pem}" > "${LOKI_CA_FILE}")
+    loki_tls="    tls_config {
+      ca_file = \"${LOKI_CA_FILE}\"
+    }"
+    loki_ca_desc="yes (${loki_ca_count} in loki_ca_pem, the system's CAs are not used)"
+else
+    rm -f "${LOKI_CA_FILE}"
+    loki_ca_desc="no"
+fi
+
 # loki_max_retries: how often a failed push is retried before its batch is
 # dropped. 0 = until it succeeds, this add-on's default; 10 is about 8.5 to
 # 13.5 minutes of backoff. The source is the journal, which holds the lines
@@ -304,6 +350,12 @@ echo "-----------------------------------------------------------"
 echo " Grafana Alloy for Home Assistant (${VARIANT})"
 echo " Loki URL: $(redact "${LOKI_URL}")   auth: ${loki_auth_kind}$([ -n "${LOKI_TENANT_ID}" ] && echo "   tenant: ${LOKI_TENANT_ID}")"
 cleartext_creds "${LOKI_URL}" "${loki_auth_kind}"
+echo " Custom CA for Loki: ${loki_ca_desc}"
+if [ -n "${loki_tls}" ]; then
+    case "${LOKI_URL}" in
+        [Hh][Tt][Tt][Pp]://*) echo " WARNING: loki_ca_pem is set but loki_url is http:// - there is no TLS and the CA is not used. Use https:// if your Loki offers it." ;;
+    esac
+fi
 echo " Loki push retried: ${loki_retries_desc}"
 echo " Journal path: ${JOURNAL_PATH}"
 echo " Log level: ${LOG_LEVEL}"
@@ -546,6 +598,7 @@ loki.write "loki" {
     url                 = "${LOKI_URL_S}"
     max_backoff_retries = ${loki_max_attempts}
 ${loki_auth}
+${loki_tls}
   }
 }
 EOF
