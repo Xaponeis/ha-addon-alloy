@@ -37,7 +37,9 @@ All options: [alloy/DOCS.md](alloy/DOCS.md), or the app's **Documentation** tab.
 - Labels: `job`, `hostname`, `unit`, `level`; optional `syslog_identifier`, `container_name`, `transport`, `priority`
 - `host_label`: a fixed `host` label instead of `hostname`
 - Structured metadata
-- Levels read from the message (`level_from_message`)
+- Levels read from the message (`level_from_message`), plain stderr as info for chosen containers (`stderr_info_containers`)
+- Kernel audit details left out (`drop_audit_details`)
+- Another name for the `container_name` label, such as `container` (`container_label`)
 - Colour codes removed (`strip_ansi`)
 - Python tracebacks joined into one entry (`multiline_containers`)
 - A Loki outage delays lines instead of losing them (`loki_max_retries`); limits: a restart during the outage loses what is in memory, and a start never reads back more than 7 hours of journal (see `DOCS.md`)

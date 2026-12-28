@@ -75,6 +75,27 @@ configuration:
       that priority get their level from the start of the message text: the
       leftmost of level=..., a bare WARN/INFO/... token, or a lowercase level
       such as "info: ..." or "[warn]". Off keeps the journal's own priority.
+  stderr_info_containers:
+    name: Plain stderr is info (containers)
+    description: >-
+      Regex of container names, e.g. app_core_ssh. Their stderr lines that name
+      no level get level=info instead of error; a line that says "error: ..."
+      stays an error. For programs that write everything to stderr, such as an
+      SSH server. Needs "Level from message". Empty = off.
+  drop_audit_details:
+    name: Drop kernel audit details
+    description: >-
+      Leaves out the kernel's SYSCALL and PROCTITLE audit records, which come
+      without a level, for example each time Docker changes the firewall. The
+      audited event itself, such as an AppArmor denial, is still sent.
+  container_label:
+    name: Container label name
+    description: >-
+      What the container's name is called in Grafana Loki, e.g. container if
+      your other sources call it that. Letters, digits and _ only. Check the
+      spelling: any other name is accepted and becomes a label of its own. Only
+      has an effect when container_name is a stream label or structured metadata
+      is on. Empty = container_name.
   strip_ansi:
     name: Strip ANSI colour codes
     description: >-
