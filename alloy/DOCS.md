@@ -101,9 +101,11 @@ Keep secrets out of it where you can. A password written here is in the generate
 - **"timestamp too old" in Grafana Loki**: Normal on first start. Grafana Alloy reads back up to 7 hours of journal (its `max_age`); Grafana Loki rejects entries older than its `reject_old_samples_max_age`. Resolves in 1-2 minutes.
 - **AppArmor**: the Grafana Alloy process runs under a custom profile. Denials show on the HA OS host as `journalctl _TRANSPORT="audit"` lines with `apparmor="DENIED"` (or `"ALLOWED"` while the profile is in complain mode). Report them with the line quoted; they are the input for tightening the profile.
 
-## Unattended updates - what this posture is, and what it is not for
+## Updates
 
-This add-on updates itself: Renovate proposes each Grafana Alloy release (after it is at least 3 days old) and each base image update, CI builds the image and runs it **under its AppArmor profile in enforce mode against a real journal and a real Grafana Loki**, a green gate automerges, the image is published, and Home Assistant's per-add-on auto-update installs it. A base image update has no version of its own, so a bot gives it the next add-on revision (`1.21.0` → `1.21.0.1`) before the gate passes. The 3-day hold is also configured for the base image, but GHCR serves no release timestamps, so Renovate lets a base image update through without waiting (`minimumReleaseAgeBehaviour: timestamp-optional`) until it can read them. The actions that build and publish are pinned by commit SHA; Renovate proposes their bumps 7 days after release, and they stay manual - a compromised build action is the one thing the gate cannot catch.
+This fork is updated by hand. The original repository follows Grafana Alloy and base image releases with Renovate; this one merges those changes from it, so a new Grafana Alloy arrives here later than there. The `renovate.json` and the revision workflow come from the original and do nothing here, because Renovate is not installed on this fork.
+
+Every pull request builds the image and runs it **under its AppArmor profile in enforce mode against a real journal and a real Grafana Loki**. Merging it publishes the image, and Home Assistant's per-add-on auto-update installs it, when that is on.
 
 **One version, one image.** A version is published once and its tag never moves. The same version string therefore means the same image on every host, and a change that is not in a new version is in no image at all: the gate fails a pull request that changes the image, the profile or the options without one.
 
@@ -111,13 +113,13 @@ That is acceptable **because the blast radius is bounded**: a bad update stops l
 
 What CI cannot reproduce is your host. So pair auto-update with an alert on the receiving side that fires when the journal stream goes silent (`absent_over_time({job="systemd-journal"}[30m])`, see **Health and restarts**). Home Assistant does **not** roll back an unhealthy add-on; it sits there until something notices.
 
-**When an Grafana Alloy bump stalls.** Some releases touch new files or need new syscalls. The gate then fails with `apparmor="DENIED"` lines naming the path, Renovate keeps the PR open and red, and nothing ships. That reads as "the profile needs a path", not "something broke": add the access to `apparmor.txt` in a PR of its own (as narrowly as the denial allows), merge it, and Renovate rebases and retries the bump on its own. Grafana Alloy 1.19 was the first case: its bundled Snowflake driver maps a library it extracts to `/tmp`, and its usage reporter reads the DMI UUID (reporting is off here).
+**When a Grafana Alloy update fails the gate.** Some releases touch new files or need new syscalls. The gate then fails with `apparmor="DENIED"` lines naming the path, and nothing ships as long as the PR is not merged. That reads as "the profile needs a path", not "something broke": add the access to `apparmor.txt` in the same PR (as narrowly as the denial allows). Grafana Alloy 1.19 was the first case: its bundled Snowflake driver maps a library it extracts to `/tmp`, and its usage reporter reads the DMI UUID (reporting is off here).
 
-**Rollback** is a release of the old content under a new version: every published tag stays on GHCR unchanged, but a version that already exists is never published again, so it cannot be "re-released". Revert the change and give it the next revision (`1.21.0.1` → `1.21.0.2`), or set `ALLOY_VERSION` back to the last good Grafana Alloy and use the next revision of that (`1.20.1.N`; Renovate will propose the newer release again, so close that PR until it is fixed); Home Assistant installs it as an update. A single host can go back on its own by restoring the add-on from the backup Home Assistant takes before an update, when that option is on.
+**Rollback** is a release of the old content under a new version: every published tag stays on GHCR unchanged, but a version that already exists is never published again, so it cannot be "re-released". Revert the change and give it the next revision (`1.21.0.1` → `1.21.0.2`), or set `ALLOY_VERSION` back to the last good Grafana Alloy and use the next revision of that (`1.20.1.N`); Home Assistant installs it as an update. A single host can go back on its own by restoring the add-on from the backup Home Assistant takes before an update, when that option is on.
 
 ## Support
 
-Report issues at: https://github.com/sporqist/ha-addon-alloy/issues
+Report issues at: https://github.com/xaponeis/ha-addon-alloy/issues
 
 This is a fork of [sporqist/ha-addon-alloy](https://github.com/sporqist/ha-addon-alloy), which builds on [ecohash-co/ha-addon-alloy](https://github.com/ecohash-co/ha-addon-alloy) (MIT) - thanks to both. Vibe coded: this fork's changes were written with an AI coding assistant. See `CHANGELOG.md`.
 
