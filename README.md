@@ -1,4 +1,4 @@
-# Alloy (private CA) - Home Assistant app for Grafana Loki
+# Home Assistant Alloy app for Grafana Loki over HTTPS with private CA support
 
 Ship the Home Assistant OS systemd journal to [Grafana Loki](https://grafana.com/oss/loki/) with [Grafana Alloy](https://grafana.com/docs/alloy/latest/), and optionally metrics to Prometheus. A replacement for the deprecated Promtail add-on, which cannot read the journal of HAOS 11 and later.
 
